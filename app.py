@@ -41,8 +41,10 @@ p,li,.stMarkdown p{color:var(--ink)!important}
 div[data-testid="stForm"]{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.25rem}
 [data-testid="stMetric"]{background:white;border:1px solid var(--line);border-radius:16px;padding:14px}
 [data-testid="stMetricLabel"] *,[data-testid="stMetricValue"] *{color:var(--teal)!important}
-.stButton>button{border-radius:12px!important;min-height:2.75rem!important;font-weight:700!important;border:1px solid #c7ded5!important;background:white!important;color:var(--teal)!important}
-.stButton>button[kind="primary"]{background:var(--teal)!important;color:white!important;border-color:var(--teal)!important}
+.stButton>button,[data-testid^="stBaseButton"]{border-radius:12px!important;min-height:2.75rem!important;font-weight:700!important;border:1px solid #c7ded5!important;background:#ffffff!important;color:#073C3B!important}
+.stButton>button p,.stButton>button span,.stButton>button div{color:#073C3B!important}
+.stButton>button[kind="primary"],[data-testid="stBaseButton-primary"]{background:#073C3B!important;color:#ffffff!important;border-color:#073C3B!important}
+.stButton>button[kind="primary"] p,.stButton>button[kind="primary"] span,.stButton>button[kind="primary"] div,[data-testid="stBaseButton-primary"] *{color:#ffffff!important}
 .stButton>button:hover{border-color:#159879!important;transform:translateY(-1px)}
 input,textarea,[data-baseweb="select"]>div{background:#fff!important;color:#173b37!important;border-radius:10px!important}
 input::placeholder,textarea::placeholder{color:#80918c!important}
@@ -60,6 +62,7 @@ def init():
     c=conn()
     c.executescript("""
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,password TEXT,role TEXT,name TEXT,city TEXT,category TEXT,bio TEXT,instagram TEXT,followers INTEGER,rate INTEGER,interests TEXT);
+    CREATE TABLE IF NOT EXISTS applications(id INTEGER PRIMARY KEY AUTOINCREMENT,email TEXT,role TEXT,name TEXT,city TEXT,category TEXT,bio TEXT,instagram TEXT,followers INTEGER,rate INTEGER,interests TEXT,payment_ref TEXT DEFAULT '',status TEXT DEFAULT 'Payment pending',created TEXT);
     CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY,brand_id INTEGER,title TEXT,category TEXT,city TEXT,budget INTEGER,deliverables TEXT,description TEXT,status TEXT DEFAULT 'Open');
     CREATE TABLE IF NOT EXISTS likes(id INTEGER PRIMARY KEY,campaign_id INTEGER,creator_id INTEGER,brand_id INTEGER,creator_like INTEGER DEFAULT 0,brand_like INTEGER DEFAULT 0,UNIQUE(campaign_id,creator_id));
     CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,like_id INTEGER,sender_id INTEGER,message TEXT,created TEXT);
@@ -72,6 +75,7 @@ def init():
     ("brand@demo.com","Brand123!","brand","Harbour Coffee","Mumbai","Cafe, Food","Neighbourhood café looking to reach nearby customers.","@harbourcoffee",0,0,""),
     ("brand2@demo.com","Brand123!","brand","Glow Studio","Mumbai","Beauty","Beauty studio offering skin and hair services.","@glowstudio",0,0,""),
     ("brand3@demo.com","Brand123!","brand","Pulse Fitness","Mumbai","Fitness","Community gym and group training studio.","@pulsefitness",0,0,"")]
+    demos.append(("admin@collabcorner.demo","Admin123!","admin","Collab Corner Admin","Mumbai","Operations","Admin account","","",0,0,""))
     for e,p,r,n,city,cat,bio,ig,fol,rate,ints in demos:
         salt=secrets.token_hex(8); h=hashlib.pbkdf2_hmac("sha256",p.encode(),salt.encode(),100000).hex()
         c.execute("INSERT OR IGNORE INTO users(email,password,role,name,city,category,bio,instagram,followers,rate,interests) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(e,salt+"$"+h,r,n,city,cat,bio,ig,fol,rate,ints))
@@ -117,6 +121,23 @@ def go(page,role=None):
     if role: st.session_state.join_role=role
     st.rerun()
 
+
+def send_email(to_addr, subject, body):
+    """Send email only when SMTP credentials are configured in Streamlit secrets."""
+    try:
+        import smtplib
+        from email.message import EmailMessage
+        cfg=st.secrets.get("email",{})
+        host=cfg.get("smtp_host",""); port=int(cfg.get("smtp_port",587))
+        sender=cfg.get("sender",""); password=cfg.get("password","")
+        if not all([host,sender,password]): return False
+        msg=EmailMessage(); msg["Subject"]=subject; msg["From"]=sender; msg["To"]=to_addr; msg.set_content(body)
+        with smtplib.SMTP(host,port,timeout=15) as server:
+            server.starttls(); server.login(sender,password); server.send_message(msg)
+        return True
+    except Exception:
+        return False
+
 # ---------- Public pages ----------
 def home():
     nav()
@@ -125,32 +146,36 @@ def home():
     with a:
         st.markdown("### Are you a creator?")
         st.write("Turn your content, community and creativity into local brand collaborations.")
-        if st.button("Join as a Creator  →",type="primary",use_container_width=True): go("creator_info")
-        if st.button("Explore creator benefits",use_container_width=True): go("creator_info")
+        if st.button("Join as a Creator  →",key="home_creator_join",type="primary",use_container_width=True): go("creator_info")
+        if st.button("Explore creator benefits",key="home_creator_explore",use_container_width=True): go("creator_info")
     with b:
         st.markdown("### Are you a business?")
         st.write("Meet creators who understand your neighbourhood, your audience and your brand.")
-        if st.button("Join as a Business  →",type="primary",use_container_width=True): go("business_info")
-        if st.button("Explore business benefits",use_container_width=True): go("business_info")
+        if st.button("Join as a Business  →",key="home_business_join",type="primary",use_container_width=True): go("business_info")
+        if st.button("Explore business benefits",key="home_business_explore",use_container_width=True): go("business_info")
     st.markdown('<div class="cc-section"><div class="cc-kicker">HOW IT WORKS</div><h2>From discovery to collaboration.</h2></div>',unsafe_allow_html=True)
     cols=st.columns(4)
-    for col,(n,t,d) in zip(cols,[("01","Create a profile","Tell us what you create or what your business needs."),("02","Find your fit","Explore creators or campaigns that match your interests."),("03","Match and chat","Start a conversation when both sides are interested."),("04","Agree and create","Confirm the terms directly, then get to work.")]):
+    for col,(n,t,d) in zip(cols,[("01","Create a profile","Share your niche, location, audience and collaboration requirements."),("02","Find your fit","Explore creators or campaigns that match your goals."),("03","Match and chat","Start a conversation when both sides are interested."),("04","Agree and create","Confirm deliverables, dates and fees in writing before work begins.")]):
         with col: card(n,t,d)
     st.markdown('<div class="cc-section"><div class="cc-kicker">WHY COLLAB CORNER</div><h2>Local connections. Real potential.</h2></div>',unsafe_allow_html=True)
     a,b,c=st.columns(3)
-    with a: card("FOR CREATORS","More relevant opportunities","Find local businesses that fit your niche, audience and creative style.")
-    with b: card("FOR BUSINESSES","Creators who get your audience","Discover local voices and compare their content, reach and rates.")
-    with c: card("FOR BOTH","A clearer collaboration journey","Campaign details, mutual matching and a place to discuss the brief.")
+    with a: card("FOR CREATORS","Find work that fits your voice","Discover nearby businesses and campaigns that suit your content, community and rates.")
+    with b: card("FOR BUSINESSES","Reach the right local audience","Compare creators by niche, location, followers, content formats and indicative rates.")
+    with c: card("FOR BOTH","Keep the collaboration clear","See campaign details, connect after a mutual match and record the terms you agree.")
     st.markdown('<div class="cc-section"><div class="cc-kicker">COMMON QUESTIONS</div><h2>FAQs</h2></div>',unsafe_allow_html=True)
     faqs=[
-    ("Is it free for creators?","Yes. Creator registration is free. The current platform fee is paid by businesses."),
-    ("How do businesses pay?","The planned model is ₹300 per match plus 12% commission per completed deal. Payment processing will be added after the provider is selected."),
-    ("When can we message each other?","Messaging is unlocked after both the creator and business express interest in the same campaign."),
-    ("Who agrees the work and deliverables?","The creator and business should agree on deliverables, dates, rates and usage rights in writing before work begins."),
-    ("Does Collab Corner guarantee the work?","No. The parties are responsible for checking and fulfilling their agreed terms. The platform is a matching service; its legal terms will be finalised before public launch.")]
+    ("Who can join Collab Corner?","Local creators and businesses looking to work together can apply by completing the relevant profile form."),
+    ("Is there a joining fee?","Yes. Creators and businesses each pay a one-time ₹300 joining/matching fee. Your application is reviewed after payment details are submitted."),
+    ("Does the business pay any additional fee?","Yes. The business pays a 12% platform commission on the agreed collaboration deal value. The creator does not pay this commission."),
+    ("When will I receive my login?","After you submit your details and payment reference, Collab Corner will verify the payment. Once approved, your login instructions will be emailed to you."),
+    ("Can I message a creator or business immediately?","Chat opens after both sides express interest in the same collaboration."),
+    ("Who decides the campaign price and deliverables?","The creator and business discuss and agree the rate, deliverables, timelines and content usage terms directly."),
+    ("Does Collab Corner guarantee that a campaign will be completed?","No. The parties are responsible for their agreed work and should document the terms. Platform terms and legal wording will be reviewed before public launch."),
+    ("Can I update my profile later?","Yes. Once logged in, you can edit your profile details and preferences from your dashboard.")
+    ]
     for question,answer in faqs:
         with st.expander(question): st.write(answer)
-    st.markdown('<div class="cc-footer">© Collab Corner · Discover. Connect. Collaborate. <br>Built for local creators and local businesses.</div>',unsafe_allow_html=True)
+    st.markdown('<div class="cc-footer">© Collab Corner · Discover. Connect. Collaborate.<br>Built for local creators and local businesses.</div>',unsafe_allow_html=True)
 
 def info_page(role):
     nav()
@@ -176,32 +201,88 @@ def info_page(role):
 def signup():
     nav()
     role=st.session_state.get("join_role","creator")
-    hero("CREATE YOUR ACCOUNT","Let's get you into the corner.","Your email address will be your login ID. Use a password you don't use elsewhere.")
+    role_label="Creator" if role=="creator" else "Business"
+    hero("APPLICATION FOR "+role_label.upper(),"Let's get you into the corner.","First tell us about yourself. Your login is created only after your ₹300 payment is verified.")
+    st.markdown("### 1. Your details")
     with st.form("signup_form"):
         name=st.text_input("Creator name" if role=="creator" else "Business name")
-        email=st.text_input("Email address (your login ID)")
-        password=st.text_input("Create password",type="password")
+        email=st.text_input("Email address (this will become your login ID)")
         city=st.text_input("City",value="Mumbai")
         category=st.text_input("Your niche / business category",placeholder="e.g. Food, Beauty, Fitness, Cafe")
-        bio=st.text_area("A short introduction",placeholder="Tell the community about yourself or your business.")
+        bio=st.text_area("A short introduction",placeholder="Tell us about yourself or your business.")
         instagram=st.text_input("Instagram handle",placeholder="@yourhandle")
         if role=="creator":
             followers=st.number_input("Current follower count",min_value=0,step=500)
-            rate=st.number_input("Indicative rate per collaboration (₹)",min_value=0,step=500)
+            rate=st.number_input("Indicative collaboration rate (₹)",min_value=0,step=500)
             interests=st.text_input("What do you create content about?",placeholder="Food, cafes, lifestyle")
         else:
-            followers=0; rate=0; interests=""
-        submit=st.form_submit_button("Create account",type="primary",use_container_width=True)
+            followers=0; rate=0; interests=st.text_input("What kind of creators or content are you looking for?",placeholder="Food, lifestyle, beauty")
+        submit=st.form_submit_button("Continue to payment",type="primary",use_container_width=True)
     if submit:
-        if not name.strip() or not email.strip() or len(password)<8:
-            st.error("Please enter your name, email and a password of at least 8 characters.")
-        elif q("SELECT id FROM users WHERE lower(email)=lower(?)",(email.strip(),)):
-            st.error("This email is already registered. Please log in.")
+        if not name.strip() or not email.strip() or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$",email.strip()):
+            st.error("Please enter your name and a valid email address.")
+        elif q("SELECT id FROM users WHERE lower(email)=lower(?)",(email.strip(),)) or q("SELECT id FROM applications WHERE lower(email)=lower(?) AND status!='Rejected'",(email.strip(),)):
+            st.error("This email already has an account or application. Please use the login or contact support.")
         else:
-            uid=run("INSERT INTO users(email,password,role,name,city,category,bio,instagram,followers,rate,interests) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(email.strip().lower(),hashpw(password),role,name.strip(),city.strip(),category.strip(),bio.strip(),instagram.strip(),int(followers),int(rate),interests.strip()))
-            st.session_state.uid=uid; go("dashboard")
+            aid=run("INSERT INTO applications(email,role,name,city,category,bio,instagram,followers,rate,interests,status,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(email.strip().lower(),role,name.strip(),city.strip(),category.strip(),bio.strip(),instagram.strip(),int(followers),int(rate),interests.strip(),"Payment pending",datetime.now().isoformat()))
+            st.session_state.application_id=aid
+            st.session_state.page="payment"; st.rerun()
     if st.button("Already registered? Log in"): go("login",role)
     if st.button("← Back"): go("creator_info" if role=="creator" else "business_info")
+
+def payment_page():
+    nav()
+    aid=st.session_state.get("application_id")
+    rows=q("SELECT * FROM applications WHERE id=?",(aid,)) if aid else []
+    if not rows:
+        hero("PAYMENT","Application not found","Please start again from the creator or business page.")
+        if st.button("Back to homepage"): go("home")
+        return
+    app=rows[0]
+    hero("APPLICATION FEE","One step left before verification.","Your profile details have been received. Complete the joining/matching fee and submit your payment reference.")
+    st.markdown("### Amount due: ₹300")
+    st.write(f"**Applicant:** {app['name']}  ·  **Account type:** {app['role'].title()}  ·  **Application ID:** CC-{aid:05d}")
+    st.info("Both creators and businesses pay a ₹300 joining/matching fee. Businesses also pay a 12% platform commission on each agreed collaboration deal.")
+    payment_url=st.secrets.get("payments",{}).get("payment_url","")
+    if payment_url:
+        st.link_button("Pay ₹300 securely",payment_url,type="primary",use_container_width=True)
+    else:
+        st.warning("Payment link / UPI QR has not been configured yet. The site owner must add the official payment link before applicants can pay.")
+        st.code("Add [payments] payment_url = 'YOUR_OFFICIAL_PAYMENT_LINK' in Streamlit secrets")
+    with st.form("payment_ref_form"):
+        ref=st.text_input("Payment reference / UTR number",placeholder="Enter the reference after paying")
+        confirm=st.checkbox("I have paid ₹300 and confirm the details above are correct.")
+        submit=st.form_submit_button("Submit payment for verification",type="primary",use_container_width=True)
+    if submit:
+        if not ref.strip() or not confirm:
+            st.error("Enter your payment reference and confirm payment.")
+        else:
+            run("UPDATE applications SET payment_ref=?,status='Verification pending' WHERE id=?",(ref.strip(),aid))
+            sent=send_email(app["email"],"Collab Corner — payment verification in progress",f"Hello {app['name']},\n\nWe have received your Collab Corner application and payment reference {ref.strip()}. Our team is verifying your ₹300 joining/matching fee. Once verified, we will email your login ID and temporary password.\n\nCollab Corner")
+            st.success("Your application is submitted for payment verification. Please check your email for the verification update.")
+            if not sent: st.caption("Email sending is not configured yet, so this confirmation is displayed here only. The owner must configure the sender email in Streamlit secrets.")
+    if st.button("Back to application"): go("signup",app["role"])
+
+def admin_page(u):
+    nav()
+    hero("ADMINISTRATION","Applications and payment verification.","Review payment references before issuing account access.")
+    apps=q("SELECT * FROM applications ORDER BY id DESC")
+    if not apps: st.info("No applications received yet.")
+    for a in apps:
+        with st.expander(f"CC-{a['id']:05d} · {a['name']} · {a['role'].title()} · {a['status']}"):
+            st.write(f"**Email:** {a['email']}  \n**City:** {a['city']}  \n**Category:** {a['category']}  \n**Instagram:** {a['instagram']}  \n**Payment reference:** {a['payment_ref'] or 'Not submitted'}")
+            if a["role"]=="creator": st.write(f"**Followers:** {a['followers']:,}  \n**Rate:** ₹{a['rate']:,}  \n**Interests:** {a['interests']}")
+            st.write(a["bio"])
+            if a["status"]=="Verification pending":
+                if st.button("Approve payment and create login",key=f"approve_{a['id']}",type="primary"):
+                    temp=secrets.token_urlsafe(9)
+                    run("INSERT INTO users(email,password,role,name,city,category,bio,instagram,followers,rate,interests) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(a["email"],hashpw(temp),a["role"],a["name"],a["city"],a["category"],a["bio"],a["instagram"],a["followers"],a["rate"],a["interests"]))
+                    run("UPDATE applications SET status='Approved' WHERE id=?",(a["id"],))
+                    sent=send_email(a["email"],"Welcome to Collab Corner — your login is ready",f"Hello {a['name']},\n\nYour ₹300 payment has been verified and your Collab Corner account is active.\n\nLogin ID: {a['email']}\nTemporary password: {temp}\n\nCollab Corner")
+                    st.success("Account created. "+("Login details emailed." if sent else "Email was not sent because SMTP is not configured. Temporary password: "+temp))
+                    st.rerun()
+                if st.button("Reject application",key=f"reject_{a['id']}"):
+                    run("UPDATE applications SET status='Rejected' WHERE id=?",(a["id"],)); st.rerun()
 
 def login():
     nav()
@@ -213,7 +294,7 @@ def login():
     if submit:
         z=q("SELECT * FROM users WHERE lower(email)=lower(?)",(email.strip().lower(),))
         if z and checkpw(password,z[0]["password"]):
-            st.session_state.uid=z[0]["id"]; go("dashboard")
+            st.session_state.uid=z[0]["id"]; go("admin" if z[0]["role"]=="admin" else "dashboard")
         else: st.error("That email or password doesn't match. Please try again.")
     st.caption("New to Collab Corner?")
     a,b=st.columns(2)
@@ -370,7 +451,9 @@ if st.session_state.uid and user(st.session_state.uid):
         if st.button("Dashboard",use_container_width=True): go("dashboard")
         if st.button("Public homepage",use_container_width=True): st.session_state.uid=None; go("home")
         if st.button("Log out",use_container_width=True): st.session_state.uid=None; go("home")
-    if st.session_state.page=="dashboard":
+    if st.session_state.page=="admin" and u["role"]=="admin":
+        admin_page(u)
+    elif st.session_state.page=="dashboard":
         creator_view(u) if u["role"]=="creator" else brand_view(u)
 else:
     if st.session_state.page=="home": home()
@@ -378,4 +461,5 @@ else:
     elif st.session_state.page=="business_info": info_page("brand")
     elif st.session_state.page=="signup": signup()
     elif st.session_state.page=="login": login()
+    elif st.session_state.page=="payment": payment_page()
     else: st.session_state.page="home"; home()
