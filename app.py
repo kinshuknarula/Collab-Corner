@@ -1,324 +1,381 @@
 import streamlit as st
-import sqlite3, hashlib, secrets, json
+import sqlite3, hashlib, secrets, re
 from pathlib import Path
-from datetime import datetime, date, timedelta
+from datetime import datetime
 
-APP_DIR = Path(__file__).parent
-DB_PATH = APP_DIR / "collab_corner_demo.db"
-LOGO = APP_DIR / "assets" / "collab-corner-logo.webp"
+ROOT = Path(__file__).parent
+DB = ROOT / "collab_corner.db"
+LOGO = ROOT / "assets" / "collab-corner-logo.webp"
+st.set_page_config(page_title="Collab Corner | Creator Marketplace", page_icon="🤝", layout="wide", initial_sidebar_state="collapsed")
 
-st.set_page_config(page_title="Collab Corner", page_icon="🤝", layout="wide", initial_sidebar_state="expanded")
-
-TEAL = "#073C3B"
-MINT = "#65E6C0"
-
-st.markdown(f"""
+# ---------- Visual system ----------
+st.markdown("""
 <style>
-:root {{ --cc-teal:{TEAL}; --cc-mint:{MINT}; }}
-.stApp {{ background: #f5f8f7; }}
-[data-testid="stSidebar"] {{ background: #073C3B; }}
-[data-testid="stSidebar"] * {{ color: #ffffff !important; }}
-.cc-hero {{ background:linear-gradient(125deg,#073C3B,#0b5751); color:white; padding:2rem 2.2rem; border-radius:20px; margin-bottom:1.2rem; }}
-.cc-hero h1 {{ color:white; font-size:2.4rem; margin:0; }}
-.cc-hero p {{ color:#d8fff2; font-size:1.05rem; margin:.4rem 0 0; }}
-.cc-card {{ background:white; border:1px solid #e1ece8; border-radius:16px; padding:1.1rem; margin:.35rem 0 .8rem; }}
-.cc-tag {{ display:inline-block; background:#e4fbf3; color:#075348; border-radius:20px; padding:4px 10px; font-size:.8rem; margin:2px; }}
-.cc-muted {{ color:#627571; font-size:.9rem; }}
-h1,h2,h3 {{ color:#073C3B; }}
-.stButton>button[kind="primary"] {{ background:#073C3B; border-color:#073C3B; }}
-div[data-testid="stMetric"] {{ background:white; border:1px solid #e1ece8; padding:12px; border-radius:12px; }}
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap');
+:root{--teal:#073C3B;--deep:#052f2e;--mint:#65E6C0;--ink:#163b38;--muted:#647a75;--paper:#f7faf8;--line:#e2ece8}
+html,body,[data-testid="stAppViewContainer"],.stApp{background:var(--paper)!important;color:var(--ink)!important;font-family:'DM Sans',sans-serif!important}
+[data-testid="stHeader"]{background:transparent!important}
+.block-container{max-width:1220px;padding-top:1.1rem;padding-bottom:3rem}
+h1,h2,h3,h4,p,li,label,span,div{font-family:'DM Sans',sans-serif}
+h1,h2,h3,h4{color:var(--teal)!important;letter-spacing:-.035em}
+p,li,.stMarkdown p{color:var(--ink)!important}
+[data-testid="stSidebar"]{background:var(--teal)!important}
+[data-testid="stSidebar"] *{color:white!important}
+.cc-nav{display:flex;align-items:center;justify-content:space-between;padding:.8rem 0 1.15rem;border-bottom:1px solid var(--line);margin-bottom:1.5rem}
+.cc-brand{font-family:'Manrope',sans-serif;font-size:1.45rem;font-weight:800;color:var(--teal);letter-spacing:-.04em}
+.cc-brand span{color:#239d80}
+.cc-kicker{color:#16866f!important;font-size:.76rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
+.cc-hero{background:linear-gradient(125deg,#052f2e 0%,#07524b 65%,#0b6658 100%);border-radius:28px;padding:4.1rem 3.5rem;color:white;position:relative;overflow:hidden;margin:1rem 0 1.5rem}
+.cc-hero:after{content:"";position:absolute;width:350px;height:350px;border:1px solid rgba(101,230,192,.22);border-radius:50%;right:-90px;top:-120px;box-shadow:0 0 0 35px rgba(101,230,192,.04),0 0 0 75px rgba(101,230,192,.035)}
+.cc-hero h1{color:white!important;font-family:'Manrope',sans-serif;font-size:clamp(2.5rem,5vw,4.5rem);line-height:1.05;max-width:760px;margin:.5rem 0 1rem}
+.cc-hero p{color:#dcfff3!important;font-size:1.15rem;max-width:650px;line-height:1.7}
+.cc-hero .cc-kicker{color:var(--mint)!important}
+.cc-section{padding:1.7rem 0}
+.cc-card{background:white;border:1px solid var(--line);border-radius:20px;padding:1.35rem 1.4rem;height:100%;box-shadow:0 8px 28px rgba(7,60,59,.045)}
+.cc-card h3{margin:.25rem 0 .55rem;font-size:1.2rem}
+.cc-card p{color:var(--muted)!important;line-height:1.6}
+.cc-number{font-size:2rem;font-weight:800;color:#159879}
+.cc-pill{display:inline-block;background:#e5f8f1;color:#075348!important;border-radius:99px;padding:5px 11px;font-size:.78rem;font-weight:700;margin:2px}
+.cc-subtle{color:var(--muted)!important}
+.cc-footer{border-top:1px solid var(--line);margin-top:3rem;padding:1.5rem 0;color:var(--muted)}
+div[data-testid="stForm"]{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.25rem}
+[data-testid="stMetric"]{background:white;border:1px solid var(--line);border-radius:16px;padding:14px}
+[data-testid="stMetricLabel"] *,[data-testid="stMetricValue"] *{color:var(--teal)!important}
+.stButton>button{border-radius:12px!important;min-height:2.75rem!important;font-weight:700!important;border:1px solid #c7ded5!important;background:white!important;color:var(--teal)!important}
+.stButton>button[kind="primary"]{background:var(--teal)!important;color:white!important;border-color:var(--teal)!important}
+.stButton>button:hover{border-color:#159879!important;transform:translateY(-1px)}
+input,textarea,[data-baseweb="select"]>div{background:#fff!important;color:#173b37!important;border-radius:10px!important}
+input::placeholder,textarea::placeholder{color:#80918c!important}
+label,.stMarkdown label{color:#23443f!important;font-weight:600!important}
+[data-testid="stTabs"] button{color:#55716a!important;font-weight:700!important}
+[data-testid="stTabs"] button[aria-selected="true"]{color:var(--teal)!important;border-bottom-color:var(--mint)!important}
+hr{border-color:var(--line)!important}
 </style>
 """, unsafe_allow_html=True)
 
-def db():
-    c=sqlite3.connect(DB_PATH, check_same_thread=False)
-    c.row_factory=sqlite3.Row
-    return c
-
-def pw_hash(pw, salt=None):
-    salt=salt or secrets.token_hex(16)
-    return salt+"$"+hashlib.pbkdf2_hmac("sha256",pw.encode(),salt.encode(),120000).hex()
-
-def verify(pw, stored):
-    try:
-        salt, h=stored.split("$",1)
-        return hashlib.pbkdf2_hmac("sha256",pw.encode(),salt.encode(),120000).hex()==h
-    except: return False
-
-def init_db():
-    c=db()
+# ---------- Data ----------
+def conn():
+    c=sqlite3.connect(DB,check_same_thread=False); c.row_factory=sqlite3.Row; return c
+def init():
+    c=conn()
     c.executescript("""
-    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,email TEXT UNIQUE NOT NULL,password TEXT NOT NULL,role TEXT NOT NULL,name TEXT NOT NULL,city TEXT DEFAULT 'Mumbai',bio TEXT DEFAULT '',category TEXT DEFAULT '',instagram TEXT DEFAULT '',followers INTEGER DEFAULT 0,rate INTEGER DEFAULT 0,created TEXT);
-    CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY AUTOINCREMENT,brand_id INTEGER,title TEXT,category TEXT,city TEXT,budget INTEGER,deliverables TEXT,description TEXT,status TEXT DEFAULT 'Open',created TEXT);
-    CREATE TABLE IF NOT EXISTS interests(id INTEGER PRIMARY KEY AUTOINCREMENT,campaign_id INTEGER,creator_id INTEGER,brand_id INTEGER,creator_likes INTEGER DEFAULT 0,brand_likes INTEGER DEFAULT 0,matched INTEGER DEFAULT 0,UNIQUE(campaign_id,creator_id));
-    CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY AUTOINCREMENT,interest_id INTEGER,sender_id INTEGER,message TEXT,created TEXT);
-    CREATE TABLE IF NOT EXISTS agreements(id INTEGER PRIMARY KEY AUTOINCREMENT,interest_id INTEGER,creator_terms TEXT,brand_terms TEXT,creator_signed INTEGER DEFAULT 0,brand_signed INTEGER DEFAULT 0,payment_status TEXT DEFAULT 'Pending',created TEXT);
+    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,password TEXT,role TEXT,name TEXT,city TEXT,category TEXT,bio TEXT,instagram TEXT,followers INTEGER,rate INTEGER,interests TEXT);
+    CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY,brand_id INTEGER,title TEXT,category TEXT,city TEXT,budget INTEGER,deliverables TEXT,description TEXT,status TEXT DEFAULT 'Open');
+    CREATE TABLE IF NOT EXISTS likes(id INTEGER PRIMARY KEY,campaign_id INTEGER,creator_id INTEGER,brand_id INTEGER,creator_like INTEGER DEFAULT 0,brand_like INTEGER DEFAULT 0,UNIQUE(campaign_id,creator_id));
+    CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,like_id INTEGER,sender_id INTEGER,message TEXT,created TEXT);
+    CREATE TABLE IF NOT EXISTS deals(id INTEGER PRIMARY KEY,like_id INTEGER,terms TEXT,creator_signed INTEGER DEFAULT 0,brand_signed INTEGER DEFAULT 0,payment_status TEXT DEFAULT 'Not recorded');
     """)
-    # Demo users, password is intentionally documented as demo-only.
     demos=[
-      ("creator@demo.com","Creator123!","creator","Aarav Mehta","Mumbai","Lifestyle and food creator sharing local discoveries.","Lifestyle, Food","@aaravcreates",8500,500),
-      ("creator2@demo.com","Creator123!","creator","Riya Kapoor","Mumbai","Beauty, fashion and everyday lifestyle content.","Beauty, Fashion","@riyastyle",14200,800),
-      ("brand@demo.com","Brand123!","brand","Harbour Coffee","Mumbai","Independent neighbourhood café looking to reach local customers.","Cafe","@harbourcoffee",0,0),
-      ("brand2@demo.com","Brand123!","brand","Glow Studio","Mumbai","Beauty studio offering professional skin and hair services.","Beauty","@glowstudio",0,0),
-      ("admin@collabcorner.demo","Admin123!","admin","Collab Corner Admin","Mumbai","Demo administrator.","","",0,0)]
-    for e,p,r,n,city,bio,cat,ig,fol,rate in demos:
-      c.execute("INSERT OR IGNORE INTO users(email,password,role,name,city,bio,category,instagram,followers,rate,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(e,pw_hash(p),r,n,city,bio,cat,ig,fol,rate,datetime.now().isoformat()))
+    ("creator@demo.com","Creator123!","creator","Aarav Mehta","Mumbai","Lifestyle, Food","Mumbai lifestyle and food creator. I make short-form reels and local discovery content.","@aaravcreates",8500,500,"Food, Cafes, Lifestyle"),
+    ("creator2@demo.com","Creator123!","creator","Riya Kapoor","Mumbai","Beauty, Fashion","Beauty and fashion creator creating reels, stories and product features.","@riyastyle",14200,800,"Beauty, Fashion, Lifestyle"),
+    ("creator3@demo.com","Creator123!","creator","Kabir Shah","Mumbai","Fitness, Lifestyle","Fitness creator focused on practical routines and local studios.","@kabirfit",11200,650,"Fitness, Lifestyle"),
+    ("brand@demo.com","Brand123!","brand","Harbour Coffee","Mumbai","Cafe, Food","Neighbourhood café looking to reach nearby customers.","@harbourcoffee",0,0,""),
+    ("brand2@demo.com","Brand123!","brand","Glow Studio","Mumbai","Beauty","Beauty studio offering skin and hair services.","@glowstudio",0,0,""),
+    ("brand3@demo.com","Brand123!","brand","Pulse Fitness","Mumbai","Fitness","Community gym and group training studio.","@pulsefitness",0,0,"")]
+    for e,p,r,n,city,cat,bio,ig,fol,rate,ints in demos:
+        salt=secrets.token_hex(8); h=hashlib.pbkdf2_hmac("sha256",p.encode(),salt.encode(),100000).hex()
+        c.execute("INSERT OR IGNORE INTO users(email,password,role,name,city,category,bio,instagram,followers,rate,interests) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(e,salt+"$"+h,r,n,city,cat,bio,ig,fol,rate,ints))
     c.commit()
-    brand=c.execute("SELECT id FROM users WHERE email='brand@demo.com'").fetchone()["id"]
-    brand2=c.execute("SELECT id FROM users WHERE email='brand2@demo.com'").fetchone()["id"]
-    if c.execute("SELECT COUNT(*) n FROM campaigns").fetchone()["n"]==0:
-      c.execute("INSERT INTO campaigns(brand_id,title,category,city,budget,deliverables,description,created) VALUES(?,?,?,?,?,?,?,?)",(brand,"Weekend Coffee Discovery","Food, Lifestyle","Mumbai",5000,"1 Reel + 3 Stories","Visit our café, feature a signature drink and share your experience.",datetime.now().isoformat()))
-      c.execute("INSERT INTO campaigns(brand_id,title,category,city,budget,deliverables,description,created) VALUES(?,?,?,?,?,?,?,?)",(brand2,"Glow Studio Experience","Beauty","Mumbai",7000,"1 Reel + 2 Stories","Showcase a selected studio service and your honest experience.",datetime.now().isoformat()))
+    if c.execute("SELECT COUNT(*) FROM campaigns").fetchone()[0]==0:
+        b1=c.execute("SELECT id FROM users WHERE email='brand@demo.com'").fetchone()[0]
+        b2=c.execute("SELECT id FROM users WHERE email='brand2@demo.com'").fetchone()[0]
+        b3=c.execute("SELECT id FROM users WHERE email='brand3@demo.com'").fetchone()[0]
+        c.executemany("INSERT INTO campaigns(brand_id,title,category,city,budget,deliverables,description) VALUES(?,?,?,?,?,?,?)",[
+        (b1,"Your New Favourite Coffee Spot","Food, Cafes","Mumbai",6000,"1 Reel + 3 Stories","Visit our café, feature a signature drink and share your honest experience."),
+        (b2,"Glow-Up Studio Visit","Beauty","Mumbai",7500,"1 Reel + 2 Stories","Create a short feature of a selected studio service."),
+        (b3,"Train Local, Feel Strong","Fitness","Mumbai",8000,"1 Reel + 2 Stories","Showcase a group class and introduce our neighbourhood fitness community.")])
     c.commit(); c.close()
+init()
 
-init_db()
-
-def query(sql,args=()):
-    c=db(); rows=c.execute(sql,args).fetchall(); c.close(); return rows
-def execute(sql,args=()):
-    c=db(); cur=c.execute(sql,args); c.commit(); out=cur.lastrowid; c.close(); return out
-def user_by_id(uid):
-    rows=query("SELECT * FROM users WHERE id=?",(uid,))
-    return rows[0] if rows else None
-def money(v): return f"₹{int(v):,}"
-
-def header(title,sub=""):
-    st.markdown(f'<div class="cc-hero"><h1>{title}</h1><p>{sub}</p></div>',unsafe_allow_html=True)
-
-def login_screen():
-    header("Collab Corner","Discover. Connect. Collaborate.")
-    left,right=st.columns([1.15,1])
-    with left:
-      st.subheader("Where local creators meet local businesses")
-      st.write("A community and marketplace designed to make relevant local collaborations easier.")
-      st.markdown("**For creators**")
-      st.write("Discover campaigns, connect with local brands and grow your portfolio.")
-      st.markdown("**For businesses**")
-      st.write("Find creators who fit your audience, location and campaign goals.")
-      if LOGO.exists(): st.image(str(LOGO),width=170)
-    with right:
-      st.markdown('<div class="cc-card">',unsafe_allow_html=True)
-      st.subheader("Log in")
-      with st.form("login"):
-        email=st.text_input("Email",key="login_email")
-        password=st.text_input("Password",type="password",key="login_pw")
-        go=st.form_submit_button("Log in",type="primary",use_container_width=True)
-      if go:
-        rows=query("SELECT * FROM users WHERE lower(email)=lower(?)",(email.strip(),))
-        if rows and verify(password,rows[0]["password"]):
-          st.session_state.user_id=rows[0]["id"]; st.rerun()
-        else: st.error("Email or password is incorrect.")
-      st.divider()
-      st.subheader("Create your account")
-      role=st.radio("I am joining as",["Creator","Brand"],horizontal=True)
-      with st.form("signup"):
-        name=st.text_input("Your name" if role=="Creator" else "Business name")
-        email2=st.text_input("Email address")
-        pw2=st.text_input("Create password",type="password")
-        city=st.text_input("City",value="Mumbai")
-        category=st.text_input("Content niche" if role=="Creator" else "Business category")
-        bio=st.text_area("Short introduction")
-        instagram=st.text_input("Instagram handle (optional)")
-        followers=st.number_input("Follower count",min_value=0,step=500) if role=="Creator" else 0
-        rate=st.number_input("Typical collaboration rate (₹)",min_value=0,step=500) if role=="Creator" else 0
-        submit=st.form_submit_button("Create account",type="primary",use_container_width=True)
-      if submit:
-        if not all([name.strip(),email2.strip(),pw2]) or len(pw2)<8:
-          st.error("Enter your name, email and a password of at least 8 characters.")
-        elif query("SELECT id FROM users WHERE lower(email)=lower(?)",(email2.strip(),)):
-          st.error("An account with this email already exists.")
-        else:
-          uid=execute("INSERT INTO users(email,password,role,name,city,bio,category,instagram,followers,rate,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(email2.strip(),pw_hash(pw2),"creator" if role=="Creator" else "brand",name.strip(),city.strip(),bio.strip(),category.strip(),instagram.strip(),int(followers),int(rate),datetime.now().isoformat()))
-          st.session_state.user_id=uid; st.success("Account created."); st.rerun()
-      st.markdown('</div>',unsafe_allow_html=True)
-    with st.expander("Demo login details"):
-      st.code("Creator: creator@demo.com / Creator123!\nCreator: creator2@demo.com / Creator123!\nBrand: brand@demo.com / Brand123!\nBrand: brand2@demo.com / Brand123!\nAdmin: admin@collabcorner.demo / Admin123!")
-      st.caption("Demo accounts are for testing only. Change passwords before any real deployment.")
-
-def creator_dashboard(u):
-    header(f"Welcome, {u['name']} 👋","Your creator space")
-    a,b,c=st.columns(3)
-    a.metric("Your followers",f"{u['followers']:,}")
-    b.metric("Your rate",money(u["rate"]))
-    b.caption("Indicative rate")
-    mymatches=query("SELECT COUNT(*) n FROM interests WHERE creator_id=? AND matched=1",(u["id"],))[0]["n"]
-    c.metric("Matches",mymatches)
-    tabs=st.tabs(["Discover campaigns","My collaborations","My profile"])
-    with tabs[0]:
-      st.subheader("Campaigns for you")
-      campaigns=query("""SELECT campaigns.*,users.name brand_name,users.category brand_category FROM campaigns JOIN users ON users.id=campaigns.brand_id WHERE campaigns.status='Open' ORDER BY campaigns.id DESC""")
-      for camp in campaigns:
-        with st.container(border=True):
-          st.markdown(f"### {camp['title']}")
-          st.markdown(f"<span class='cc-tag'>{camp['category']}</span> <span class='cc-tag'>📍 {camp['city']}</span>",unsafe_allow_html=True)
-          st.write(f"**Brand:** {camp['brand_name']}  ·  **Budget:** {money(camp['budget'])}")
-          st.write(f"**Deliverables:** {camp['deliverables']}")
-          st.write(camp["description"])
-          existing=query("SELECT * FROM interests WHERE campaign_id=? AND creator_id=?",(camp["id"],u["id"]))
-          if existing:
-            st.info("You have expressed interest in this campaign." if not existing[0]["matched"] else "You're matched with this brand! Open My collaborations.")
-          elif st.button("I'm interested",key=f"like_{camp['id']}",type="primary"):
-            prior=query("SELECT id,brand_likes FROM interests WHERE campaign_id=? AND creator_id=?",(camp["id"],u["id"]))
-            if prior:
-              execute("UPDATE interests SET creator_likes=1,matched=CASE WHEN brand_likes=1 THEN 1 ELSE 0 END WHERE id=?",(prior[0]["id"],))
-            else:
-              execute("INSERT INTO interests(campaign_id,creator_id,brand_id,creator_likes) VALUES(?,?,?,1)",(camp["id"],u["id"],camp["brand_id"]))
-            st.success("Interest sent. If the brand has also invited you, your match and chat will unlock.")
-            st.rerun()
-    with tabs[1]:
-      st.subheader("Your matches and chats")
-      rows=query("""SELECT interests.*,campaigns.title,campaigns.budget,users.name brand_name FROM interests JOIN campaigns ON campaigns.id=interests.campaign_id JOIN users ON users.id=interests.brand_id WHERE creator_id=? ORDER BY interests.id DESC""",(u["id"],))
-      if not rows: st.info("Your collaborations will appear here when you express interest in a campaign.")
-      for r in rows:
-        with st.expander(f"{r['title']} · {r['brand_name']} · {'Matched' if r['matched'] else 'Waiting for brand'}"):
-          if r["matched"]: chat_and_agreement(r,u)
-          else: st.caption("Your interest has been sent. Chat opens when the brand also likes your profile.")
-    with tabs[2]: profile_editor(u)
-
-def brand_dashboard(u):
-    header(f"Welcome, {u['name']} 👋","Your business space")
-    campaigns=query("SELECT * FROM campaigns WHERE brand_id=? ORDER BY id DESC",(u["id"],))
-    matches=query("SELECT COUNT(*) n FROM interests WHERE brand_id=? AND matched=1",(u["id"],))[0]["n"]
-    a,b,c=st.columns(3); a.metric("Campaigns",len(campaigns)); b.metric("Matches",matches); c.metric("Creator fee","₹300 + 12%")
-    tabs=st.tabs(["Creator discovery","My campaigns","My collaborations","Business profile"])
-    with tabs[0]:
-      st.subheader("Discover creators")
-      creators=query("SELECT * FROM users WHERE role='creator' ORDER BY name")
-      search=st.text_input("Search by creator, niche or city",key="creator_search").lower()
-      for cr in creators:
-        if search and search not in " ".join([cr["name"],cr["category"],cr["city"],cr["bio"]]).lower(): continue
-        with st.container(border=True):
-          st.markdown(f"### {cr['name']}")
-          st.markdown(f"<span class='cc-tag'>{cr['category'] or 'Creator'}</span> <span class='cc-tag'>📍 {cr['city']}</span>",unsafe_allow_html=True)
-          st.write(cr["bio"])
-          st.write(f"**Followers:** {cr['followers']:,}  ·  **Indicative rate:** {money(cr['rate'])}")
-          st.caption(f"Instagram: {cr['instagram'] or 'Not provided'}")
-          camps=query("SELECT * FROM campaigns WHERE brand_id=? AND status='Open'",(u["id"],))
-          if camps:
-            selected=st.selectbox("Select your campaign",[(x["id"],x["title"]) for x in camps],format_func=lambda x:x[1],key=f"sel_{cr['id']}")
-            old=query("SELECT * FROM interests WHERE campaign_id=? AND creator_id=?",(selected[0],cr["id"]))
-            if old:
-              st.info("You've already expressed interest." if not old[0]["matched"] else "You are matched.")
-            elif st.button("Invite creator",key=f"invite_{cr['id']}",type="primary"):
-              prior=query("SELECT id,creator_likes FROM interests WHERE campaign_id=? AND creator_id=?",(selected[0],cr["id"]))
-              if prior:
-                execute("UPDATE interests SET brand_likes=1,matched=CASE WHEN creator_likes=1 THEN 1 ELSE 0 END WHERE id=?",(prior[0]["id"],))
-              else:
-                execute("INSERT INTO interests(campaign_id,creator_id,brand_id,brand_likes) VALUES(?,?,?,1)",(selected[0],cr["id"],u["id"]))
-              st.success("Invite sent. If the creator has also expressed interest, your match and chat will unlock.")
-              st.rerun()
-          else: st.warning("Create an open campaign first to invite creators.")
-    with tabs[1]:
-      st.subheader("Create a campaign")
-      with st.form("new_campaign"):
-        title=st.text_input("Campaign title")
-        cat=st.text_input("Creator niche / category")
-        city=st.text_input("Location",value=u["city"])
-        budget=st.number_input("Creator budget (₹)",min_value=0,step=500)
-        deliverables=st.text_input("Deliverables",placeholder="1 Reel + 3 Stories")
-        desc=st.text_area("Campaign brief")
-        create=st.form_submit_button("Publish campaign",type="primary")
-      if create:
-        if not title or not cat or budget<=0 or not deliverables:
-          st.error("Please complete the title, category, budget and deliverables.")
-        else:
-          execute("INSERT INTO campaigns(brand_id,title,category,city,budget,deliverables,description,created) VALUES(?,?,?,?,?,?,?,?)",(u["id"],title,cat,city,int(budget),deliverables,desc,datetime.now().isoformat()))
-          st.success("Campaign published."); st.rerun()
-      st.divider()
-      for cp in campaigns:
-        with st.container(border=True):
-          st.markdown(f"**{cp['title']}** · {money(cp['budget'])} · {cp['status']}")
-          st.write(cp["deliverables"])
-          if cp["status"]=="Open" and st.button("Close campaign",key=f"close_{cp['id']}"):
-            execute("UPDATE campaigns SET status='Closed' WHERE id=?",(cp["id"],)); st.rerun()
-    with tabs[2]:
-      st.subheader("Your collaborations")
-      rows=query("""SELECT interests.*,campaigns.title,campaigns.budget,users.name creator_name FROM interests JOIN campaigns ON campaigns.id=interests.campaign_id JOIN users ON users.id=interests.creator_id WHERE interests.brand_id=? ORDER BY interests.id DESC""",(u["id"],))
-      if not rows: st.info("Invites and matches will appear here.")
-      for r in rows:
-        with st.expander(f"{r['creator_name']} · {r['title']} · {'Matched' if r['matched'] else 'Awaiting creator'}"):
-          if r["matched"]: chat_and_agreement(r,u)
-          else: st.caption("The creator must also express interest before chat opens.")
-    with tabs[3]: profile_editor(u)
-
-def profile_editor(u):
-    st.subheader("Your profile")
-    with st.form("profile"):
-      name=st.text_input("Name / business",u["name"])
-      city=st.text_input("City",u["city"])
-      category=st.text_input("Niche / category",u["category"])
-      bio=st.text_area("About",u["bio"])
-      instagram=st.text_input("Instagram handle",u["instagram"])
-      followers=st.number_input("Followers",min_value=0,value=int(u["followers"])) if u["role"]=="creator" else int(u["followers"])
-      rate=st.number_input("Typical rate (₹)",min_value=0,value=int(u["rate"]),step=500) if u["role"]=="creator" else int(u["rate"])
-      save=st.form_submit_button("Save profile",type="primary")
-    if save:
-      execute("UPDATE users SET name=?,city=?,category=?,bio=?,instagram=?,followers=?,rate=? WHERE id=?",(name,city,category,bio,instagram,int(followers),int(rate),u["id"]))
-      st.success("Profile updated."); st.rerun()
-
-def chat_and_agreement(r,u):
-    iid=r["id"]
-    st.success("Mutual interest confirmed — chat is unlocked.")
-    msgs=query("SELECT chats.*,users.name FROM chats JOIN users ON users.id=chats.sender_id WHERE interest_id=? ORDER BY chats.id",(iid,))
-    for m in msgs:
-      st.markdown(f"**{m['name']}** · <span class='cc-muted'>{m['created'][:16]}</span><br>{m['message']}",unsafe_allow_html=True)
-    with st.form(f"chat_{iid}"):
-      msg=st.text_input("Send a message",key=f"msg_{iid}")
-      send=st.form_submit_button("Send message")
-    if send and msg.strip():
-      execute("INSERT INTO chats(interest_id,sender_id,message,created) VALUES(?,?,?,?)",(iid,u["id"],msg.strip(),datetime.now().isoformat()))
-      st.rerun()
-    ag=query("SELECT * FROM agreements WHERE interest_id=?",(iid,))
-    if not ag:
-      if st.button("Start collaboration agreement",key=f"start_ag_{iid}"):
-        execute("INSERT INTO agreements(interest_id,creator_terms,brand_terms,created) VALUES(?,?,?,?)",(iid,"","",datetime.now().isoformat())); st.rerun()
-    else:
-      a=ag[0]
-      st.divider(); st.markdown("**Collaboration agreement**")
-      st.caption("Both parties should agree on deliverables, dates, fees, revisions, content usage rights and cancellation terms.")
-      terms=st.text_area("Agreed terms",value=a["creator_terms"] or a["brand_terms"],key=f"terms_{iid}",height=100)
-      if st.button("Save terms",key=f"save_terms_{iid}"):
-        execute("UPDATE agreements SET creator_terms=?,brand_terms=? WHERE interest_id=?",(terms,terms,iid)); st.rerun()
-      st.write(f"Creator signature: {'Signed' if a['creator_signed'] else 'Pending'}")
-      st.write(f"Brand signature: {'Signed' if a['brand_signed'] else 'Pending'}")
-      role=u["role"]
-      signed=a["creator_signed"] if role=="creator" else a["brand_signed"]
-      if not signed and st.button("I agree and sign (demo)",key=f"sign_{iid}"):
-        col="creator_signed" if role=="creator" else "brand_signed"
-        execute(f"UPDATE agreements SET {col}=1 WHERE interest_id=?",(iid,)); st.rerun()
-      st.info("Payment status: "+a["payment_status"])
-      st.caption("Demo only: this records agreement and payment status; it does not create a legally verified e-signature or move money.")
-
-def admin_dashboard(u):
-    header("Admin dashboard","Collab Corner operations")
-    users=query("SELECT * FROM users ORDER BY id")
-    campaigns=query("SELECT campaigns.*,users.name brand FROM campaigns JOIN users ON users.id=campaigns.brand_id ORDER BY campaigns.id DESC")
-    interests=query("SELECT * FROM interests ORDER BY id DESC")
-    a,b,c=st.columns(3); a.metric("Users",len(users)); b.metric("Campaigns",len(campaigns)); c.metric("Matches",sum(x["matched"] for x in interests))
-    st.subheader("Users")
-    st.dataframe([{"Name":x["name"],"Email":x["email"],"Role":x["role"],"City":x["city"],"Niche":x["category"]} for x in users],use_container_width=True)
-    st.subheader("Campaigns")
-    st.dataframe([{"Campaign":x["title"],"Brand":x["brand"],"Budget":money(x["budget"]),"Status":x["status"]} for x in campaigns],use_container_width=True)
-    st.subheader("Interests and matches")
-    st.dataframe([{"Campaign ID":x["campaign_id"],"Creator ID":x["creator_id"],"Brand ID":x["brand_id"],"Creator interested":bool(x["creator_likes"]),"Brand interested":bool(x["brand_likes"]),"Matched":bool(x["matched"])} for x in interests],use_container_width=True)
-    st.warning("Admin view is a demo control panel. Add production-grade roles and database security before launch.")
-
-if "user_id" not in st.session_state: st.session_state.user_id=None
-u=user_by_id(st.session_state.user_id) if st.session_state.user_id else None
-if not u:
-    login_screen()
-else:
-    with st.sidebar:
-      if LOGO.exists(): st.image(str(LOGO),width=145)
-      st.markdown("### Collab Corner")
-      st.caption(f"{u['name']} · {u['role'].title()}")
-      st.divider()
-      if st.button("Log out",use_container_width=True):
-        st.session_state.user_id=None; st.rerun()
-      st.markdown("---")
-      st.caption("Demo build · Local SQLite storage")
-    if u["role"]=="creator": creator_dashboard(u)
-    elif u["role"]=="brand": brand_dashboard(u)
-    else: admin_dashboard(u)
+def q(sql,args=()):
+    c=conn(); x=c.execute(sql,args).fetchall(); c.close(); return x
+def run(sql,args=()):
+    c=conn(); cur=c.execute(sql,args); c.commit(); i=cur.lastrowid; c.close(); return i
+def hashpw(p):
+    salt=secrets.token_hex(8); return salt+"$"+hashlib.pbkdf2_hmac("sha256",p.encode(),salt.encode(),100000).hex()
+def checkpw(p,s):
+    try:
+        salt,h=s.split("$",1); return hashlib.pbkdf2_hmac("sha256",p.encode(),salt.encode(),100000).hex()==h
+    except: return False
+def user(uid):
+    z=q("SELECT * FROM users WHERE id=?",(uid,)); return z[0] if z else None
+def rupees(x): return "₹"+format(int(x or 0),",")
+def nav():
+    c1,c2=st.columns([1,1])
+    with c1:
+        if LOGO.exists(): st.image(str(LOGO),width=185)
+        else: st.markdown('<div class="cc-brand">Collab <span>Corner</span></div>',unsafe_allow_html=True)
+    with c2:
+        st.markdown("<div style='text-align:right;padding-top:14px;color:#607a72;font-weight:700'>DISCOVER · CONNECT · COLLABORATE</div>",unsafe_allow_html=True)
     st.divider()
-    st.caption("Collab Corner · Discover. Connect. Collaborate. | Demo build — not yet production-ready.")
+def hero(kicker,title,desc):
+    st.markdown(f'<section class="cc-hero"><div class="cc-kicker">{kicker}</div><h1>{title}</h1><p>{desc}</p></section>',unsafe_allow_html=True)
+def card(kicker,title,desc):
+    st.markdown(f'<div class="cc-card"><div class="cc-kicker">{kicker}</div><h3>{title}</h3><p>{desc}</p></div>',unsafe_allow_html=True)
+def go(page,role=None):
+    st.session_state.page=page
+    if role: st.session_state.join_role=role
+    st.rerun()
+
+# ---------- Public pages ----------
+def home():
+    nav()
+    hero("THE LOCAL CREATOR MARKETPLACE","Good collaborations start around the corner.","A simpler way for local creators and growing businesses to find each other, plan campaigns and make great things together.")
+    a,b=st.columns(2,gap="large")
+    with a:
+        st.markdown("### Are you a creator?")
+        st.write("Turn your content, community and creativity into local brand collaborations.")
+        if st.button("Join as a Creator  →",type="primary",use_container_width=True): go("creator_info")
+        if st.button("Explore creator benefits",use_container_width=True): go("creator_info")
+    with b:
+        st.markdown("### Are you a business?")
+        st.write("Meet creators who understand your neighbourhood, your audience and your brand.")
+        if st.button("Join as a Business  →",type="primary",use_container_width=True): go("business_info")
+        if st.button("Explore business benefits",use_container_width=True): go("business_info")
+    st.markdown('<div class="cc-section"><div class="cc-kicker">HOW IT WORKS</div><h2>From discovery to collaboration.</h2></div>',unsafe_allow_html=True)
+    cols=st.columns(4)
+    for col,(n,t,d) in zip(cols,[("01","Create a profile","Tell us what you create or what your business needs."),("02","Find your fit","Explore creators or campaigns that match your interests."),("03","Match and chat","Start a conversation when both sides are interested."),("04","Agree and create","Confirm the terms directly, then get to work.")]):
+        with col: card(n,t,d)
+    st.markdown('<div class="cc-section"><div class="cc-kicker">WHY COLLAB CORNER</div><h2>Local connections. Real potential.</h2></div>',unsafe_allow_html=True)
+    a,b,c=st.columns(3)
+    with a: card("FOR CREATORS","More relevant opportunities","Find local businesses that fit your niche, audience and creative style.")
+    with b: card("FOR BUSINESSES","Creators who get your audience","Discover local voices and compare their content, reach and rates.")
+    with c: card("FOR BOTH","A clearer collaboration journey","Campaign details, mutual matching and a place to discuss the brief.")
+    st.markdown('<div class="cc-section"><div class="cc-kicker">COMMON QUESTIONS</div><h2>FAQs</h2></div>',unsafe_allow_html=True)
+    faqs=[
+    ("Is it free for creators?","Yes. Creator registration is free. The current platform fee is paid by businesses."),
+    ("How do businesses pay?","The planned model is ₹300 per match plus 12% commission per completed deal. Payment processing will be added after the provider is selected."),
+    ("When can we message each other?","Messaging is unlocked after both the creator and business express interest in the same campaign."),
+    ("Who agrees the work and deliverables?","The creator and business should agree on deliverables, dates, rates and usage rights in writing before work begins."),
+    ("Does Collab Corner guarantee the work?","No. The parties are responsible for checking and fulfilling their agreed terms. The platform is a matching service; its legal terms will be finalised before public launch.")]
+    for question,answer in faqs:
+        with st.expander(question): st.write(answer)
+    st.markdown('<div class="cc-footer">© Collab Corner · Discover. Connect. Collaborate. <br>Built for local creators and local businesses.</div>',unsafe_allow_html=True)
+
+def info_page(role):
+    nav()
+    creator=role=="creator"
+    if creator:
+        hero("FOR CREATORS","Your next local collaboration is closer than you think.","Build your profile, show brands what you create and discover campaigns that match your content and community.")
+        items=[("Show your creative identity","Add your niche, city, follower count, social handle, content formats and collaboration rates."),("Find brands that fit","Browse local businesses and campaigns by category, location and budget."),("Choose the work you want","Review deliverables, campaign expectations and budgets before expressing interest."),("Chat after a mutual match","When both sides are interested, use the platform conversation to discuss the collaboration.")]
+    else:
+        hero("FOR BUSINESSES","Find the local voices your customers trust.","Create a campaign, share your budget and discover creators who can bring your business to the right local audience.")
+        items=[("Tell creators about your business","Create a business profile with your category, location and brand story."),("Post a clear campaign brief","Set your budget, content requirements, timeline and expectations."),("Discover creators","Compare creator niches, followers, content formats and indicative rates."),("Connect when there's a fit","Express interest and start a conversation after the creator is interested too.")]
+    cols=st.columns(2)
+    for i,(t,d) in enumerate(items):
+        with cols[i%2]: card(f"0{i+1}",t,d)
+    st.markdown("### Ready to get started?")
+    st.write("Create your free profile and start exploring the marketplace.")
+    x,y=st.columns(2)
+    with x:
+        if st.button("Create my "+("creator" if creator else "business")+" account",type="primary",use_container_width=True): go("signup",role)
+    with y:
+        if st.button("Already have an account? Log in",use_container_width=True): go("login",role)
+    if st.button("← Back to homepage"): go("home")
+
+def signup():
+    nav()
+    role=st.session_state.get("join_role","creator")
+    hero("CREATE YOUR ACCOUNT","Let's get you into the corner.","Your email address will be your login ID. Use a password you don't use elsewhere.")
+    with st.form("signup_form"):
+        name=st.text_input("Creator name" if role=="creator" else "Business name")
+        email=st.text_input("Email address (your login ID)")
+        password=st.text_input("Create password",type="password")
+        city=st.text_input("City",value="Mumbai")
+        category=st.text_input("Your niche / business category",placeholder="e.g. Food, Beauty, Fitness, Cafe")
+        bio=st.text_area("A short introduction",placeholder="Tell the community about yourself or your business.")
+        instagram=st.text_input("Instagram handle",placeholder="@yourhandle")
+        if role=="creator":
+            followers=st.number_input("Current follower count",min_value=0,step=500)
+            rate=st.number_input("Indicative rate per collaboration (₹)",min_value=0,step=500)
+            interests=st.text_input("What do you create content about?",placeholder="Food, cafes, lifestyle")
+        else:
+            followers=0; rate=0; interests=""
+        submit=st.form_submit_button("Create account",type="primary",use_container_width=True)
+    if submit:
+        if not name.strip() or not email.strip() or len(password)<8:
+            st.error("Please enter your name, email and a password of at least 8 characters.")
+        elif q("SELECT id FROM users WHERE lower(email)=lower(?)",(email.strip(),)):
+            st.error("This email is already registered. Please log in.")
+        else:
+            uid=run("INSERT INTO users(email,password,role,name,city,category,bio,instagram,followers,rate,interests) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(email.strip().lower(),hashpw(password),role,name.strip(),city.strip(),category.strip(),bio.strip(),instagram.strip(),int(followers),int(rate),interests.strip()))
+            st.session_state.uid=uid; go("dashboard")
+    if st.button("Already registered? Log in"): go("login",role)
+    if st.button("← Back"): go("creator_info" if role=="creator" else "business_info")
+
+def login():
+    nav()
+    hero("WELCOME BACK","Good to see you again.","Log in to continue to your Collab Corner dashboard.")
+    with st.form("login_form"):
+        email=st.text_input("Email / login ID")
+        password=st.text_input("Password",type="password")
+        submit=st.form_submit_button("Log in",type="primary",use_container_width=True)
+    if submit:
+        z=q("SELECT * FROM users WHERE lower(email)=lower(?)",(email.strip().lower(),))
+        if z and checkpw(password,z[0]["password"]):
+            st.session_state.uid=z[0]["id"]; go("dashboard")
+        else: st.error("That email or password doesn't match. Please try again.")
+    st.caption("New to Collab Corner?")
+    a,b=st.columns(2)
+    with a:
+        if st.button("Join as Creator",use_container_width=True): go("signup","creator")
+    with b:
+        if st.button("Join as Business",use_container_width=True): go("signup","brand")
+    with st.expander("Demo accounts for testing"):
+        st.code("Creator: creator@demo.com / Creator123!\nCreator: creator2@demo.com / Creator123!\nBusiness: brand@demo.com / Brand123!\nBusiness: brand2@demo.com / Brand123!\nBusiness: brand3@demo.com / Brand123!")
+
+# ---------- Logged-in experience ----------
+def profile_form(u):
+    with st.form("profile_form"):
+        name=st.text_input("Name / business",u["name"]); city=st.text_input("City",u["city"])
+        category=st.text_input("Niche / category",u["category"]); bio=st.text_area("About",u["bio"])
+        instagram=st.text_input("Instagram",u["instagram"])
+        if u["role"]=="creator":
+            followers=st.number_input("Followers",min_value=0,value=int(u["followers"]),step=500)
+            rate=st.number_input("Indicative collaboration rate (₹)",min_value=0,value=int(u["rate"]),step=500)
+            interests=st.text_input("Content interests",u["interests"])
+        else: followers=rate=0; interests=""
+        save=st.form_submit_button("Save profile",type="primary")
+    if save:
+        run("UPDATE users SET name=?,city=?,category=?,bio=?,instagram=?,followers=?,rate=?,interests=? WHERE id=?",(name,city,category,bio,instagram,int(followers),int(rate),interests,u["id"]))
+        st.success("Profile saved."); st.rerun()
+
+def creator_view(u):
+    hero("CREATOR DASHBOARD",f"Hello, {u['name'].split()[0]}.","Discover local brands and campaigns that match your interests.")
+    campaigns=q("SELECT campaigns.*,users.name brand_name,users.category brand_cat FROM campaigns JOIN users ON users.id=campaigns.brand_id WHERE campaigns.status='Open' ORDER BY campaigns.id DESC")
+    a,b,c=st.columns(3); a.metric("Your followers",f"{u['followers']:,}"); b.metric("Your indicative rate",rupees(u["rate"])); c.metric("Open campaigns",len(campaigns))
+    t1,t2,t3=st.tabs(["Discover brands","My matches & messages","My creator profile"])
+    with t1:
+        search=st.text_input("Search campaigns by brand, niche or location")
+        for cp in campaigns:
+            text=(cp["title"]+" "+cp["brand_name"]+" "+cp["category"]+" "+cp["city"]).lower()
+            if search and search.lower() not in text: continue
+            with st.container(border=True):
+                st.markdown(f"### {cp['title']}")
+                st.markdown(f"<span class='cc-pill'>{cp['brand_name']}</span><span class='cc-pill'>{cp['category']}</span><span class='cc-pill'>📍 {cp['city']}</span>",unsafe_allow_html=True)
+                st.write(cp["description"])
+                x,y=st.columns(2); x.write("**Budget:** "+rupees(cp["budget"])); y.write("**Deliverables:** "+cp["deliverables"])
+                existing=q("SELECT * FROM likes WHERE campaign_id=? AND creator_id=?",(cp["id"],u["id"]))
+                if existing:
+                    st.success("Mutual match — chat unlocked." if existing[0]["creator_like"] and existing[0]["brand_like"] else "Interest sent. Waiting for the business to respond.")
+                elif st.button("Express interest",key=f"creator_like_{cp['id']}",type="primary"):
+                    old=q("SELECT * FROM likes WHERE campaign_id=? AND creator_id=?",(cp["id"],u["id"]))
+                    if old: run("UPDATE likes SET creator_like=1 WHERE id=?",(old[0]["id"],))
+                    else: run("INSERT INTO likes(campaign_id,creator_id,brand_id,creator_like) VALUES(?,?,?,1)",(cp["id"],u["id"],cp["brand_id"]))
+                    st.rerun()
+    with t2:
+        rows=q("SELECT likes.*,campaigns.title,users.name brand_name FROM likes JOIN campaigns ON campaigns.id=likes.campaign_id JOIN users ON users.id=likes.brand_id WHERE creator_id=?",(u["id"],))
+        if not rows: st.info("Your matches and conversations will appear here.")
+        for r in rows:
+            with st.expander(f"{r['brand_name']} · {r['title']} · {'MATCHED' if r['creator_like'] and r['brand_like'] else 'PENDING'}"):
+                if r["creator_like"] and r["brand_like"]: conversation(r,u)
+                else: st.caption("Messaging unlocks after both sides express interest.")
+    with t3: profile_form(u)
+
+def brand_view(u):
+    hero("BUSINESS DASHBOARD",f"Welcome, {u['name']}.","Discover local creators or publish a campaign to attract the right talent.")
+    creators=q("SELECT * FROM users WHERE role='creator' ORDER BY followers DESC")
+    camps=q("SELECT * FROM campaigns WHERE brand_id=? ORDER BY id DESC",(u["id"],))
+    a,b,c=st.columns(3); a.metric("Creator profiles",len(creators)); b.metric("Your campaigns",len(camps)); c.metric("Platform fee","₹300 + 12%")
+    t1,t2,t3,t4=st.tabs(["Discover creators","Create a campaign","Matches & messages","Business profile"])
+    with t1:
+        search=st.text_input("Search creators by name, niche or city")
+        for cr in creators:
+            hay=(cr["name"]+" "+cr["category"]+" "+cr["city"]+" "+cr["interests"]).lower()
+            if search and search.lower() not in hay: continue
+            with st.container(border=True):
+                st.markdown(f"### {cr['name']}")
+                st.markdown(f"<span class='cc-pill'>{cr['category']}</span><span class='cc-pill'>📍 {cr['city']}</span>",unsafe_allow_html=True)
+                st.write(cr["bio"])
+                a,b,c2=st.columns(3); a.write(f"**Followers**  \n{cr['followers']:,}"); b.write(f"**Indicative rate**  \n{rupees(cr['rate'])}"); c2.write(f"**Instagram**  \n{cr['instagram'] or '—'}")
+                st.caption("Content interests: "+(cr["interests"] or "Not specified"))
+                own=q("SELECT id,title FROM campaigns WHERE brand_id=? AND status='Open'",(u["id"],))
+                if own:
+                    selected=st.selectbox("Choose your campaign",[(x["id"],x["title"]) for x in own],format_func=lambda x:x[1],key=f"choose_{cr['id']}")
+                    old=q("SELECT * FROM likes WHERE campaign_id=? AND creator_id=?",(selected[0],cr["id"]))
+                    if old:
+                        st.success("Mutual match — chat unlocked." if old[0]["creator_like"] and old[0]["brand_like"] else "Interest already sent.")
+                    elif st.button("Express interest in creator",key=f"brand_like_{cr['id']}",type="primary"):
+                        run("INSERT INTO likes(campaign_id,creator_id,brand_id,brand_like) VALUES(?,?,?,1)",(selected[0],cr["id"],u["id"])); st.rerun()
+                else: st.info("Create an open campaign first to express interest in creators.")
+    with t2:
+        with st.form("campaign_form"):
+            title=st.text_input("Campaign title",placeholder="e.g. New menu launch")
+            category=st.text_input("Creator niche",placeholder="Food, lifestyle")
+            city=st.text_input("Campaign location",u["city"])
+            budget=st.number_input("Creator budget (₹)",min_value=0,step=500)
+            deliverables=st.text_input("What are you looking for?",placeholder="1 Reel + 3 Stories")
+            description=st.text_area("Campaign brief")
+            publish=st.form_submit_button("Publish campaign",type="primary")
+        if publish:
+            if not title or not category or budget<=0 or not deliverables: st.error("Please complete the title, category, budget and deliverables.")
+            else:
+                run("INSERT INTO campaigns(brand_id,title,category,city,budget,deliverables,description) VALUES(?,?,?,?,?,?,?)",(u["id"],title,category,city,int(budget),deliverables,description)); st.success("Campaign published."); st.rerun()
+        st.markdown("### Your campaigns")
+        for cp in camps:
+            with st.container(border=True):
+                st.markdown(f"**{cp['title']}** · {rupees(cp['budget'])} · {cp['status']}")
+                st.write(cp["deliverables"])
+                if cp["status"]=="Open" and st.button("Close campaign",key=f"close_{cp['id']}"):
+                    run("UPDATE campaigns SET status='Closed' WHERE id=?",(cp["id"],)); st.rerun()
+    with t3:
+        rows=q("SELECT likes.*,campaigns.title,users.name creator_name FROM likes JOIN campaigns ON campaigns.id=likes.campaign_id JOIN users ON users.id=likes.creator_id WHERE likes.brand_id=?",(u["id"],))
+        if not rows: st.info("Your matches and conversations will appear here.")
+        for r in rows:
+            with st.expander(f"{r['creator_name']} · {r['title']} · {'MATCHED' if r['creator_like'] and r['brand_like'] else 'PENDING'}"):
+                if r["creator_like"] and r["brand_like"]: conversation(r,u)
+                else: st.caption("Messaging unlocks after both sides express interest.")
+    with t4: profile_form(u)
+
+def conversation(r,u):
+    st.success("Mutual interest confirmed. You can now message each other.")
+    msgs=q("SELECT messages.*,users.name FROM messages JOIN users ON users.id=messages.sender_id WHERE like_id=? ORDER BY messages.id",(r["id"],))
+    for m in msgs:
+        st.markdown(f"**{m['name']}** · <span class='cc-subtle'>{m['created'][:16]}</span><br>{m['message']}",unsafe_allow_html=True)
+    with st.form(f"msgform_{r['id']}"):
+        msg=st.text_input("Write a message")
+        send=st.form_submit_button("Send message",type="primary")
+    if send and msg.strip():
+        # Basic guardrail; real moderation requires backend enforcement.
+        if re.search(r'(\+?\d[\d\s-]{8,}\d)|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}',msg):
+            st.warning("For this demo, please keep phone numbers and email addresses out of first-contact messages.")
+        else:
+            run("INSERT INTO messages(like_id,sender_id,message,created) VALUES(?,?,?,?)",(r["id"],u["id"],msg.strip(),datetime.now().isoformat())); st.rerun()
+    st.divider()
+    st.markdown("**Collaboration terms**")
+    deals=q("SELECT * FROM deals WHERE like_id=?",(r["id"],))
+    if not deals:
+        if st.button("Create agreement draft",key=f"deal_{r['id']}"):
+            run("INSERT INTO deals(like_id,terms) VALUES(?,?)",(r["id"],"Deliverables, timelines, payment, revisions, content usage rights and cancellation terms to be agreed by both parties.")); st.rerun()
+    else:
+        d=deals[0]
+        terms=st.text_area("Agreed deliverables, deadlines, fee and usage terms",d["terms"],key=f"terms_{r['id']}",height=120)
+        if st.button("Save agreement terms",key=f"save_{r['id']}"):
+            run("UPDATE deals SET terms=? WHERE id=?",(terms,d["id"])); st.rerun()
+        a,b=st.columns(2); a.write("Creator: "+("Acknowledged" if d["creator_signed"] else "Pending")); b.write("Business: "+("Acknowledged" if d["brand_signed"] else "Pending"))
+        col="creator_signed" if u["role"]=="creator" else "brand_signed"
+        if not d[col] and st.button("I acknowledge these terms",key=f"sign_{r['id']}",type="primary"):
+            run(f"UPDATE deals SET {col}=1 WHERE id=?",(d["id"],)); st.rerun()
+        st.caption("This is a record of acknowledgement in the demo, not a legally verified electronic signature.")
+        st.info("After agreeing terms, the parties coordinate and complete the work directly. Collab Corner does not supervise delivery or guarantee performance. Final platform terms and legal wording must be reviewed before launch.")
+
+# ---------- Router ----------
+if "page" not in st.session_state: st.session_state.page="home"
+if "uid" not in st.session_state: st.session_state.uid=None
+if st.session_state.uid and user(st.session_state.uid):
+    u=user(st.session_state.uid)
+    with st.sidebar:
+        st.markdown("## Collab Corner")
+        st.caption(f"{u['name']} · {u['role'].title()}")
+        if st.button("Dashboard",use_container_width=True): go("dashboard")
+        if st.button("Public homepage",use_container_width=True): st.session_state.uid=None; go("home")
+        if st.button("Log out",use_container_width=True): st.session_state.uid=None; go("home")
+    if st.session_state.page=="dashboard":
+        creator_view(u) if u["role"]=="creator" else brand_view(u)
+else:
+    if st.session_state.page=="home": home()
+    elif st.session_state.page=="creator_info": info_page("creator")
+    elif st.session_state.page=="business_info": info_page("brand")
+    elif st.session_state.page=="signup": signup()
+    elif st.session_state.page=="login": login()
+    else: st.session_state.page="home"; home()
